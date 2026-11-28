@@ -456,7 +456,7 @@ function onRoom(r){
   if(r.owner&&r.owner!==token&&presenceRoom!==roomId) presenceOn();
   if(prev&&(prev.game.moves||'')!==(r.game.moves||'')&&marks.size){ marks.clear(); }
   if(prev&&(prev.game.moves||'')!==(r.game.moves||'')&&r.coach&&r.owner&&r.owner!==token) fdb.ref('rooms/'+roomId+'/coach').remove().catch(()=>{});
-  if(prev&&prev.game.status==='playing'&&prev.game.n===r.game.n&&r.game.status==='over'&&(r.game.reason==='checkmate'||r.game.reason==='time')) playMate(r.game.reason==='time'?'TIMEOUT':'CHECKMATE');
+  if(prev&&prev.game.status==='playing'&&prev.game.n===r.game.n&&r.game.status==='over'&&(r.game.reason==='checkmate'||r.game.reason==='time'||r.game.result==='1/2-1/2')) playMate(r.game.result==='1/2-1/2'?'DRAW':r.game.reason==='time'?'TIMEOUT':'CHECKMATE');
   if(!myColor(r)&&!claimTried&&(!r.seats||!r.seats.w||!r.seats.b)){ claimTried=true; claimSeat(); }
   if(r.game.status!=='playing'){ preQ=[]; promo=null; sel=null; }
   if(r.rematch&&r.rematch.w&&r.rematch.b&&myColor(r)&&rematchBusy!==r.game.n){ rematchBusy=r.game.n; startRematch(); }
