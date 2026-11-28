@@ -794,9 +794,10 @@ function toggleMark(a,b){
 }
 let sent={pre:null,sel:null};
 function syncOpp(){
-  if(!isOpp()||room.game.status!=='playing') return;
+  if(!room||!room.owner||!myColor()||room.game.status!=='playing') return;
   const ps=preQ.map(p=>p.from+'-'+p.to).join(',');
-  if(ps!==sent.pre){ sent.pre=ps; fdb.ref('rooms/'+roomId+'/pre').set(ps||null).catch(()=>{}); }
+  if(ps!==sent.pre){ sent.pre=ps; fdb.ref('rooms/'+roomId+'/'+(room.owner===token?'opre':'pre')).set(ps||null).catch(()=>{}); }
+  if(!isOpp()) return;
   const so=sel===null?-1:sel;
   if(so!==sent.sel){ sent.sel=so; fdb.ref('rooms/'+roomId+'/osel').set(so<0?null:so).catch(()=>{}); }
 }
@@ -840,7 +841,7 @@ function drawArrows(){
   if(showCoach&&room.coach) for(const k of Object.keys(room.coach)){ const [a,b]=k.split('-').map(Number); if(ok(a)&&ok(b)) out+=markSvg(a,b,'#1F8A2E',true); }
   if(coachDrag&&coachDrag.from!==coachDrag.to) out+=markSvg(coachDrag.from,coachDrag.to,'#1F8A2E',true);
   if(isCoach()&&room.game.status==='playing'){
-    if(typeof room.pre==='string') room.pre.split(',').forEach(x=>{ const [a,b]=x.split('-').map(Number); if(ok(a)&&ok(b)&&a!==b) out+=markSvg(a,b,'#8A63D2',false); });
+    for(const pq of [room.pre,room.opre]) if(typeof pq==='string') pq.split(',').forEach(x=>{ const [a,b]=x.split('-').map(Number); if(ok(a)&&ok(b)&&a!==b) out+=markSvg(a,b,'#8A63D2',false); });
     if(ok(room.osel)) out+=markSvg(room.osel,room.osel,'#1F8A2E',true);
   }
   for(const k of marks){
