@@ -77,7 +77,9 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .setupbar{padding:6px 10px 0}
 .hh{font-size:17px;margin:26px 0 8px}
 .home-board{--bw:min(calc(100vw - 40px),440px);margin:0}
-.home .palette{margin-top:10px}
+.home .palette{margin-top:8px;grid-template-columns:repeat(6,1fr)}
+.toolrow{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.toolrow .tool{aspect-ratio:auto;padding:12px 4px;font-size:15px}
 .setup-tip{color:var(--muted);font-size:14px;margin:4px 0 8px;text-align:center}
 .palette{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 .tool{aspect-ratio:1;border:2px solid transparent;border-radius:8px;background:var(--panel);display:flex;align-items:center;justify-content:center;padding:2px;font-size:12px;font-weight:600;color:var(--muted)}
@@ -98,11 +100,12 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
   <div class="chips" id="chips"></div>
   <h2 class="hh">Pieces</h2>
   <div class="board-wrap home-board"><div class="board" id="hboard" aria-label="Starting position"></div></div>
+  <div class="toolrow" id="htools"></div>
   <div class="palette" id="hpalette"></div>
   <div class="setup-btns"><button class="btn" id="hStd">Standard</button><button class="btn" id="hClear">Clear board</button></div>
   <p class="setup-msg" id="hMsg"></p>
   <button class="primary" id="createBtn">Create game and share</button>
-  <p class="fine">Tap Move, then a piece and a square to move it. Tap a piece icon to add that piece, or Remove to take pieces off. Colors are random. Your friend taps the link and the game starts right away. Clocks start once both players have made their first move.</p>
+  <p class="fine">Move and Remove work on white and black pieces. To add a piece, tap it in the white or black row, then tap squares on the board. Colors are random. Your friend taps the link and the game starts right away. Clocks start once both players have made their first move.</p>
 </div>
 
 <div id="room" class="room" hidden>
@@ -370,12 +373,13 @@ function hRender(){
 }
 function hPalette(){
   const p=$('#hpalette'); p.replaceChildren();
-  ['move','K','Q','R','B','N','P','x','k','q','r','b','n','p'].forEach(t=>{
+  const tr=$('#htools'); tr.replaceChildren();
+  ['move','x','K','Q','R','B','N','P','k','q','r','b','n','p'].forEach(t=>{
     const b=document.createElement('button'); b.className='tool'; b.setAttribute('aria-pressed',String(t===hTool));
-    if(t==='move') b.textContent='Move'; else if(t==='x') b.textContent='Remove'; else b.append(pieceEl(t));
+    if(t==='move') b.textContent='Move a piece'; else if(t==='x') b.textContent='Remove a piece'; else b.append(pieceEl(t));
     b.setAttribute('aria-label',t==='move'?'Move pieces':t==='x'?'Remove pieces':'Add '+(t===t.toUpperCase()?'white ':'black ')+{k:'king',q:'queen',r:'rook',b:'bishop',n:'knight',p:'pawn'}[t.toLowerCase()]);
     b.onclick=()=>{ hTool=t; hSel=null; hPalette(); hRender(); };
-    p.append(b);
+    (t==='move'||t==='x'?tr:p).append(b);
   });
 }
 $('#hStd').onclick=()=>{ hSetup=STD; hSel=null; $('#hMsg').textContent=''; hRender(); };
