@@ -96,6 +96,14 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .prow{gap:10px}
 .plabel{flex:1;min-width:0}
 .clear-btn{padding:9px 14px;white-space:nowrap}
+.chat{max-width:520px;margin:8px auto 0;padding:0 10px}
+.chat-log{max-height:170px;overflow-y:auto;background:var(--panel);border-radius:10px;padding:8px 10px;font-size:15px;line-height:1.4;min-height:44px}
+.chat-log p{margin:0 0 4px;overflow-wrap:anywhere}
+.chat-log b{color:#D9913C;font-weight:600}
+.chat-empty{color:var(--muted)}
+.chat-form{display:flex;gap:6px;margin-top:6px}
+.chat-form input{flex:1;min-width:0;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:10px 12px;font:inherit;font-size:16px}
+.chat-note{color:var(--muted);font-size:12px;margin:4px 0 0;text-align:center}
 .coach-row{display:flex;align-items:center;justify-content:center;gap:10px;padding:4px 12px;color:var(--muted);font-size:14px;text-align:center}
 .credit{color:#6F6C68;font-size:12px;text-align:center;margin:18px 10px}
 .credit a{color:inherit}
@@ -118,7 +126,7 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 </div>
 
 <div id="room" class="room" hidden>
-  <div class="bar"><button class="text-btn" id="homeBtn">‹ New game</button><span class="tag" id="watching" hidden>Watching</span></div>
+  <div class="bar"><button class="text-btn" id="homeBtn">‹ New game</button><span class="tag" id="watching" hidden>Watching</span><span class="tag" id="viewCount" hidden></span></div>
   <div class="prow"><span class="plabel" id="topLabel"></span><div class="clock mono" id="topClock">–</div></div>
   <div class="board-wrap">
     <div class="board" id="board" aria-label="Chess board"></div>
@@ -134,6 +142,11 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
     <button class="primary" id="startBtn">Start game</button>
   </div>
   <div class="actions"><button class="btn" id="undoPreBtn" hidden>Undo premove</button><button class="btn" id="resignBtn" hidden>Resign</button></div>
+  <div class="chat" id="chatBox" hidden>
+    <div class="chat-log" id="chatLog" aria-live="polite"></div>
+    <form class="chat-form" id="chatForm"><input id="chatIn" maxlength="300" placeholder="Chat with everyone here" autocomplete="off" aria-label="Chat message"><button class="btn" type="submit">Send</button></form>
+    <p class="chat-note">Your opponent can’t see this chat.</p>
+  </div>
   <div class="coach-row" id="coachRow" hidden><span>Tap a square to highlight it green, or slide to draw an arrow. Everyone with the link sees these, except your opponent.</span></div>
   <p class="credit">Pieces: cburnett by Colin M.L. Burnett, licensed <a href="https://www.gnu.org/licenses/gpl-2.0.txt">GPLv2+</a>.</p>
 </div>
@@ -345,6 +358,7 @@ async function shareLink(){
   catch(e){ window.prompt('Copy this link and send it to your friend:',url); }
 }
 function showHome(){
+  presenceOff();
   if(ref) ref.off(); ref=null; roomId=null; room=null;
   $('#room').hidden=true; $('#home').hidden=false;
 }
@@ -412,6 +426,7 @@ const squares=[];
 })();
 
 function openRoom(id){
+  presenceOff(); chatSig='';
   marks.clear(); coachDrag=null; sent={pre:null,sel:null}; drawArrows();
   if(ref) ref.off();
   roomId=id; room=null; claimTried=false; cache=null; sel=null; preQ=[]; promo=null; flagSent=''; tool='move'; setupSel=null; paintPalette();
@@ -436,6 +451,7 @@ function movesList(){ const m=(room&&room.game.moves)||''; return m?m.split(' ')
 function onRoom(r){
   const prev=room;
   room=r;
+  if(r.owner&&r.owner!==token&&presenceRoom!==roomId) presenceOn();
   if(prev&&(prev.game.moves||'')!==(r.game.moves||'')&&marks.size){ marks.clear(); }
   if(prev&&(prev.game.moves||'')!==(r.game.moves||'')&&r.coach&&r.owner&&r.owner!==token) fdb.ref('rooms/'+roomId+'/coach').remove().catch(()=>{});
   if(prev&&prev.game.status==='playing'&&prev.game.n===r.game.n&&r.game.status==='over'&&r.game.reason==='checkmate') playMate();
@@ -446,18 +462,15 @@ function onRoom(r){
   tryPremove();
 }
 function claimSeat(){
-  ref.transaction(r=>{
-    if(!r) return r;
-    r.seats=r.seats||{};
-    if(r.seats.w===token||r.seats.b===token) return;
-    const free=!r.seats.w?'w':!r.seats.b?'b':null;
-    if(!free) return;
-    r.seats[free]=token;
-    if(r.game.status==='waiting') r.game.status='playing';
-    return r;
-  }).then(res=>{
-    if(!res.committed&&room&&!myColor()&&room.seats&&(!room.seats.w||!room.seats.b)) setTimeout(()=>{ if(room&&!myColor()) claimSeat(); },1500);
-  }).catch(e=>{ toast('Couldn’t join yet ('+((e&&e.code)||'error')+'). Retrying…'); setTimeout(()=>{ if(room&&!myColor()) claimSeat(); },2500); });
+  if(!room||!roomId) return;
+  const free=!room.seats||!room.seats.w?'w':!room.seats.b?'b':null; if(!free) return;
+  const id=roomId;
+  fdb.ref('rooms/'+id+'/seats/'+free).transaction(cur=>{ if(cur==null) return token; if(cur===token) return cur; return; },undefined,false)
+    .then(res=>{
+      if(res.committed&&res.snapshot.val()===token)
+        return fdb.ref('rooms/'+id+'/game/status').transaction(st=>st==null?st:(st==='waiting'?'playing':undefined));
+    })
+    .catch(()=>{ setTimeout(()=>{ if(room&&roomId===id&&!myColor()) claimSeat(); },800); });
 }
 function replay(){
   const n=room.game.n, moves=movesList();
@@ -516,6 +529,14 @@ function render(){
   $('#topLabel').textContent=label(top); $('#botLabel').textContent=label(bottom);
   $('#topClock').dataset.c=top; $('#botClock').dataset.c=bottom;
   $('#watching').hidden=!!me||g.status==='waiting';
+  const isOwner=!!(room.owner&&room.owner===token);
+  const vc=$('#viewCount');
+  if(isOwner){
+    const seatsT=[room.seats&&room.seats.w,room.seats&&room.seats.b];
+    const n=Object.keys(room.viewers||{}).filter(t=>!seatsT.includes(t)).length;
+    vc.hidden=false; vc.textContent=n===0?'No one watching':n===1?'1 person watching':n+' people watching';
+  } else vc.hidden=true;
+  renderChat(!!(room.owner&&!isOwner));
   renderBoard(); updateClocks();
 
   if(promo&&ctx()){
@@ -854,6 +875,47 @@ function drawArrows(){
   }
   svg.innerHTML=out;
 }
+
+/* ---------- who's here (only the creator sees the count) ---------- */
+let presenceRoom=null;
+function presenceOn(){
+  presenceOff(); presenceRoom=roomId;
+  const p=fdb.ref('rooms/'+roomId+'/viewers/'+token);
+  p.set(true).catch(()=>{}); p.onDisconnect().remove();
+}
+function presenceOff(){
+  if(!presenceRoom) return;
+  try{ const p=fdb.ref('rooms/'+presenceRoom+'/viewers/'+token); p.onDisconnect().cancel&&p.onDisconnect().cancel(); p.remove(); }catch(e){}
+  presenceRoom=null;
+}
+window.addEventListener('pagehide',presenceOff);
+
+/* ---------- chat for everyone except the creator ---------- */
+let chatSig='';
+function renderChat(show){
+  const box=$('#chatBox'); box.hidden=!show; if(!show) return;
+  const all=room.chat||{}, keys=Object.keys(all).sort().slice(-60);
+  const sig=roomId+'|'+keys.length+'|'+(keys[keys.length-1]||'');
+  if(sig===chatSig) return; chatSig=sig;
+  const log=$('#chatLog'); log.replaceChildren();
+  if(!keys.length){ const e=document.createElement('p'); e.className='chat-empty'; e.textContent='No messages yet.'; log.append(e); return; }
+  const seats=room.seats||{};
+  for(const k of keys){
+    const m=all[k]; if(!m||typeof m.msg!=='string') continue;
+    const p=document.createElement('p'), b=document.createElement('b');
+    b.textContent=(m.from===token?'You':(m.from===seats.w||m.from===seats.b)?'Player':'Watcher')+': ';
+    p.append(b,document.createTextNode(m.msg.slice(0,300)));
+    log.append(p);
+  }
+  log.scrollTop=log.scrollHeight;
+}
+$('#chatForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const inp=$('#chatIn'), text=inp.value.trim(); if(!text||!roomId) return;
+  inp.value='';
+  fdb.ref('rooms/'+roomId+'/chat').push({from:token,msg:text.slice(0,300),t:firebase.database.ServerValue.TIMESTAMP})
+    .catch(()=>{ toast('Message didn’t send. Check your connection.'); inp.value=text; });
+});
 
 /* ---------- checkmate celebration ---------- */
 function playMate(){
