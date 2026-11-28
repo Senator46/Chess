@@ -99,7 +99,9 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .chat{max-width:520px;margin:8px auto 0;padding:0 10px}
 .chat-log{max-height:170px;overflow-y:auto;background:var(--panel);border-radius:10px;padding:8px 10px;font-size:15px;line-height:1.4;min-height:44px}
 .chat-log p{margin:0 0 4px;overflow-wrap:anywhere}
-.chat-log b{color:#D9913C;font-weight:600}
+.chat-log p{color:var(--ink)}
+.chat-log p.new{color:#5BD16B}
+.chat-log b{color:inherit;font-weight:700}
 .chat-empty{color:var(--muted)}
 .chat-form{display:flex;gap:6px;margin-top:6px}
 .chat-form input{flex:1;min-width:0;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:10px 12px;font:inherit;font-size:16px}
@@ -454,7 +456,7 @@ function onRoom(r){
   if(r.owner&&r.owner!==token&&presenceRoom!==roomId) presenceOn();
   if(prev&&(prev.game.moves||'')!==(r.game.moves||'')&&marks.size){ marks.clear(); }
   if(prev&&(prev.game.moves||'')!==(r.game.moves||'')&&r.coach&&r.owner&&r.owner!==token) fdb.ref('rooms/'+roomId+'/coach').remove().catch(()=>{});
-  if(prev&&prev.game.status==='playing'&&prev.game.n===r.game.n&&r.game.status==='over'&&r.game.reason==='checkmate') playMate();
+  if(prev&&prev.game.status==='playing'&&prev.game.n===r.game.n&&r.game.status==='over'&&(r.game.reason==='checkmate'||r.game.reason==='time')) playMate(r.game.reason==='time'?'TIMEOUT':'CHECKMATE');
   if(!myColor(r)&&!claimTried&&(!r.seats||!r.seats.w||!r.seats.b)){ claimTried=true; claimSeat(); }
   if(r.game.status!=='playing'){ preQ=[]; promo=null; sel=null; }
   if(r.rematch&&r.rematch.w&&r.rematch.b&&myColor(r)&&rematchBusy!==r.game.n){ rematchBusy=r.game.n; startRematch(); }
@@ -894,7 +896,8 @@ window.addEventListener('pagehide',presenceOff);
 let chatSig='';
 function renderChat(show){
   const box=$('#chatBox'); box.hidden=!show; if(!show) return;
-  const all=room.chat||{}, keys=Object.keys(all).sort().slice(-60);
+  const all=room.chat||{}, allKeys=Object.keys(all).sort(), keys=allKeys.slice(-4);
+  if(allKeys.length>4&&all[keys[keys.length-1]]&&all[keys[keys.length-1]].from===token) for(const k of allKeys.slice(0,-4)) fdb.ref('rooms/'+roomId+'/chat/'+k).remove().catch(()=>{});
   const sig=roomId+'|'+keys.length+'|'+(keys[keys.length-1]||'');
   if(sig===chatSig) return; chatSig=sig;
   const log=$('#chatLog'); log.replaceChildren();
@@ -903,6 +906,7 @@ function renderChat(show){
   for(const k of keys){
     const m=all[k]; if(!m||typeof m.msg!=='string') continue;
     const p=document.createElement('p'), b=document.createElement('b');
+    if(k===keys[keys.length-1]) p.className='new';
     b.textContent=(m.from===token?'You':(m.from===seats.w||m.from===seats.b)?'Player':'Watcher')+': ';
     p.append(b,document.createTextNode(m.msg.slice(0,300)));
     log.append(p);
@@ -918,14 +922,16 @@ $('#chatForm').addEventListener('submit',e=>{
 });
 
 /* ---------- checkmate celebration ---------- */
-function playMate(){
+function playMate(label){
+  label=label||'CHECKMATE';
   const reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
   const dur=reduce?1600:2800;
   mateUntil=Date.now()+dur;
   const wrap=document.querySelector('.room .board-wrap');
   const old=wrap.querySelector('.mate-layer'); if(old) old.remove();
   const layer=document.createElement('div'); layer.className='mate-layer';
-  const t=document.createElement('div'); t.className='mate-text'; t.textContent='CHECKMATE';
+  const t=document.createElement('div'); t.className='mate-text'; t.textContent=label;
+  if(label.length>9) t.style.fontSize='calc(var(--bw)/'+(label.length*0.82).toFixed(1)+')';
   layer.append(t); wrap.append(layer);
   if(!reduce&&layer.animate){
     const size=wrap.getBoundingClientRect().width;
