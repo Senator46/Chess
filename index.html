@@ -92,6 +92,12 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .mate-text{position:absolute;left:50%;top:50%;font-weight:700;font-size:calc(var(--bw)/7.2);color:#fff;letter-spacing:.04em;white-space:nowrap;text-shadow:0 3px 0 #8A4A1E,0 6px 0 #5A2E10,0 10px 28px rgba(0,0,0,.65);animation:matePop 2.7s ease forwards}
 @keyframes matePop{0%{transform:translate(-50%,-50%) scale(.3);opacity:0}14%{transform:translate(-50%,-50%) scale(1.15);opacity:1}24%{transform:translate(-50%,-50%) scale(1)}82%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-50%,-50%) scale(1.06)}}
 .star{position:absolute;left:50%;top:50%;line-height:1;will-change:transform,opacity}
+.arrows{position:absolute;inset:0;width:100%;height:100%;z-index:4;pointer-events:none}
+.voice-row{display:flex;justify-content:center;align-items:center;gap:10px;padding:4px 10px 0;flex-wrap:wrap}
+.mic{display:flex;align-items:center;gap:8px;border:0;border-radius:26px;padding:11px 20px;background:var(--panel);font-weight:600;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.mic svg{width:20px;height:20px}
+.mic.on{background:#2E9E4F;color:#fff}
+.voice-info{color:var(--muted);font-size:13px;text-align:center;width:100%}
 .credit{color:#6F6C68;font-size:12px;text-align:center;margin:18px 10px}
 .credit a{color:inherit}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#fff;color:#262421;padding:10px 16px;border-radius:10px;font-size:15px;max-width:92vw;z-index:20;text-align:center}
@@ -117,6 +123,7 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
   <div class="prow"><span class="plabel" id="topLabel"></span><div class="clock mono" id="topClock">–</div></div>
   <div class="board-wrap">
     <div class="board" id="board" aria-label="Chess board"></div>
+    <svg class="arrows" id="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg>
     <div class="overlay" id="overlay" hidden><div class="card" id="card"></div></div>
   </div>
   <div class="prow"><span class="plabel" id="botLabel"></span><div class="clock mono" id="botClock">–</div></div>
@@ -128,6 +135,10 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
     <button class="primary" id="startBtn">Start game</button>
   </div>
   <div class="actions"><button class="btn" id="undoPreBtn" hidden>Undo premove</button><button class="btn" id="resignBtn" hidden>Resign</button></div>
+  <div class="voice-row" id="voiceRow" hidden>
+    <button class="mic" id="micBtn" aria-label="Hold to talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="micLabel">Hold to talk</span></button>
+    <span class="voice-info" id="voiceInfo"></span>
+  </div>
   <p class="credit">Pieces: cburnett by Colin M.L. Burnett, licensed <a href="https://www.gnu.org/licenses/gpl-2.0.txt">GPLv2+</a>.</p>
 </div>
 <div class="toast" id="toast" hidden></div>
@@ -319,7 +330,7 @@ $('#createBtn').onclick=async()=>{
   const id=rand(10), tc=tcMin*60000, c=Math.random()<.5?'w':'b';
   try{
     await fdb.ref('rooms/'+id).set({createdAt:firebase.database.ServerValue.TIMESTAMP,tc,seats:{[c]:token},
-      setup:hSetup,game:{n:1,moves:'',clocks:{w:tc,b:tc},lastMoveAt:0,status:'waiting',start:hSetup}});
+      owner:token,setup:hSetup,game:{n:1,moves:'',clocks:{w:tc,b:tc},lastMoveAt:0,status:'waiting',start:hSetup}});
   }catch(e){ toast('Couldn’t create the game. Check your connection and try again.'); btn.disabled=false; return; }
   btn.disabled=false;
   history.pushState(null,'','?g='+id);
@@ -338,6 +349,7 @@ async function shareLink(){
   catch(e){ window.prompt('Copy this link and send it to your friend:',url); }
 }
 function showHome(){
+  voiceStop();
   if(ref) ref.off(); ref=null; roomId=null; room=null;
   $('#room').hidden=true; $('#home').hidden=false;
 }
@@ -399,10 +411,13 @@ const squares=[];
   for(let d=0;d<64;d++){ const s=document.createElement('div'); s.className='sq'; s.style.backgroundPosition=Math.floor(Math.random()*100)+'% '+Math.floor(Math.random()*100)+'%'; b.append(s); squares.push(s); }
   b.addEventListener('pointerdown',onDown); b.addEventListener('pointermove',onMove);
   b.addEventListener('pointerup',onUp); b.addEventListener('pointercancel',cancelDrag);
-  b.addEventListener('contextmenu',e=>{ e.preventDefault(); preQ=[]; sel=null; renderBoard(); });
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+  b.addEventListener('pointerdown',e=>{ if(e.button===2){ const i=idxFromPoint(e); if(i>=0) arrowFrom=i; } },true);
+  b.addEventListener('pointerup',e=>{ if(e.button===2&&arrowFrom!==null){ const i=idxFromPoint(e); if(i>=0) toggleMark(arrowFrom,i); arrowFrom=null; } },true);
 })();
 
 function openRoom(id){
+  voiceStop(); marks.clear(); drawArrows();
   if(ref) ref.off();
   roomId=id; room=null; claimTried=false; cache=null; sel=null; preQ=[]; promo=null; flagSent=''; tool='move'; setupSel=null; paintPalette();
   $('#home').hidden=true; $('#room').hidden=false;
@@ -426,6 +441,8 @@ function movesList(){ const m=(room&&room.game.moves)||''; return m?m.split(' ')
 function onRoom(r){
   const prev=room;
   room=r;
+  if(prev&&(prev.game.moves||'')!==(r.game.moves||'')&&marks.size){ marks.clear(); }
+  if(r.owner&&r.owner!==token) voiceStart(); else $('#voiceRow').hidden=true;
   if(prev&&prev.game.status==='playing'&&prev.game.n===r.game.n&&r.game.status==='over'&&r.game.reason==='checkmate') playMate();
   if(!myColor(r)&&!claimTried&&(!r.seats||!r.seats.w||!r.seats.b)){ claimTried=true; claimSeat(); }
   if(r.game.status!=='playing'){ preQ=[]; promo=null; sel=null; }
@@ -609,6 +626,7 @@ function renderBoard(){
     if(dr===7){ const k=document.createElement('span'); k.className='coord f'; k.textContent=FILES[F(idx)]; el.append(k); }
     if(df===0){ const k=document.createElement('span'); k.className='coord r'; k.textContent=String(8-R(idx)); el.append(k); }
   }
+  drawArrows();
   const ub=$('#undoPreBtn'); ub.hidden=!preQ.length||!x; ub.textContent=preQ.length>1?'Undo premove ('+preQ.length+')':'Undo premove';
 }
 function idxFromPoint(e){
@@ -620,6 +638,7 @@ function idxFromPoint(e){
 }
 function onDown(e){
   if(e.button>0) return;
+  if(marks.size){ marks.clear(); drawArrows(); }
   if(room&&room.game.status==='setup'){ setupDown(e); return; }
   const c=ctx(); if(!c||promo) return;
   const idx=idxFromPoint(e); if(idx<0) return;
@@ -755,6 +774,125 @@ function newSetup(){
   });
 }
 $('#undoPreBtn').onclick=()=>{ preQ.pop(); sel=null; renderBoard(); };
+
+/* ---------- arrows (right-click drag) ---------- */
+let arrowFrom=null; const marks=new Set();
+function toggleMark(a,b){ const k=a+'-'+b; if(marks.has(k)) marks.delete(k); else marks.add(k); drawArrows(); }
+function dispXY(i){ const w=bottomColor()==='w'; return [(w?F(i):7-F(i))+.5,(w?R(i):7-R(i))+.5]; }
+function drawArrows(){
+  const svg=$('#arrows'); if(!svg) return;
+  let out='';
+  for(const k of marks){
+    const [a,b]=k.split('-').map(Number), [x1,y1]=dispXY(a);
+    if(a===b){ out+=`<circle cx="${x1}" cy="${y1}" r=".44" fill="none" stroke="rgba(21,120,27,.85)" stroke-width=".08"/>`; continue; }
+    const [x2,y2]=dispXY(b), dx=x2-x1, dy=y2-y1, L=Math.hypot(dx,dy), ux=dx/L, uy=dy/L, px=-uy, py=ux;
+    const w=.09, hw=.27, hl=.4, sx=x1+ux*.22, sy=y1+uy*.22, ex=x2-ux*.08, ey=y2-uy*.08, bx=ex-ux*hl, by=ey-uy*hl;
+    const pts=[[sx+px*w,sy+py*w],[bx+px*w,by+py*w],[bx+px*hw,by+py*hw],[ex,ey],[bx-px*hw,by-py*hw],[bx-px*w,by-py*w],[sx-px*w,sy-py*w]];
+    out+=`<polygon points="${pts.map(p=>p[0].toFixed(3)+','+p[1].toFixed(3)).join(' ')}" fill="rgba(21,120,27,.8)"/>`;
+  }
+  svg.innerHTML=out;
+}
+
+/* ---------- voice (link guests only; the game's creator is never connected) ---------- */
+const voice={on:false,room:null,pcs:{},ts:{},mic:null,talking:false,base:null};
+const ICE={iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}]};
+function voiceStart(){
+  if(voice.on||!roomId) return;
+  if(!window.RTCPeerConnection){ return; }
+  voice.on=true; voice.room=roomId; $('#voiceRow').hidden=false;
+  const base=voice.base=fdb.ref('rooms/'+roomId+'/voice');
+  const me=base.child('peers/'+token);
+  me.set({t:firebase.database.ServerValue.TIMESTAMP}); me.onDisconnect().remove();
+  base.child('talk/'+token).onDisconnect().remove();
+  base.child('peers').on('value',snap=>{
+    const all=snap.val()||{}, peers=Object.keys(all).filter(p=>p!==token);
+    peers.forEach(p=>{
+      const t=all[p]&&all[p].t;
+      if(voice.pcs[p]&&voice.ts[p]!==t) closePc(p);
+      voice.ts[p]=t;
+      if(!voice.pcs[p]&&token<p) makePc(p,true);
+    });
+    Object.keys(voice.pcs).forEach(p=>{ if(!peers.includes(p)) closePc(p); });
+    voiceInfo(peers.length);
+  });
+  base.child('talk').on('value',snap=>{ voice.talkers=Object.keys(snap.val()||{}).filter(p=>p!==token); voiceInfo(); });
+  base.child('sig/'+token).on('child_added',snap=>{ const m=snap.val(); snap.ref.remove(); handleSig(m).catch(()=>{}); });
+}
+function voiceInfo(n){
+  if(n!=null) voice.count=n;
+  const c=voice.count||0, t=(voice.talkers||[]).length;
+  $('#voiceInfo').textContent=(t?'Someone is talking. ':'')+(c?c+(c===1?' other person':' other people')+' can hear you. ':'Nobody else is listening yet. ')+'The game’s creator can’t hear this.';
+}
+function voiceStop(){
+  if(!voice.on) return;
+  try{ voice.base.child('peers').off(); voice.base.child('talk').off(); voice.base.child('sig/'+token).off();
+    voice.base.child('peers/'+token).remove(); voice.base.child('talk/'+token).remove(); }catch(e){}
+  Object.keys(voice.pcs).forEach(closePc);
+  if(voice.mic){ voice.mic.stop(); voice.mic=null; }
+  voice.on=false; voice.talking=false; $('#voiceRow').hidden=true; setMicUi(false);
+}
+function sendSig(to,msg){ msg.from=token; voice.base.child('sig/'+to).push(msg); }
+function makePc(p,initiator){
+  const pc=new RTCPeerConnection(ICE);
+  const v={pc,tr:null,pending:[],audio:new Audio()};
+  v.audio.autoplay=true; v.audio.setAttribute('playsinline','');
+  voice.pcs[p]=v;
+  pc.ontrack=e=>{ v.audio.srcObject=(e.streams&&e.streams[0])||new MediaStream([e.track]); v.audio.play().catch(()=>{}); };
+  pc.onicecandidate=e=>{ if(e.candidate) sendSig(p,{type:'ice',c:JSON.stringify(e.candidate.toJSON())}); };
+  pc.onconnectionstatechange=()=>{ if(pc.connectionState==='failed'&&voice.pcs[p]===v){ closePc(p); if(token<p) setTimeout(()=>{ if(voice.on&&!voice.pcs[p]) makePc(p,true); },1500); } };
+  if(initiator){
+    v.tr=pc.addTransceiver('audio',{direction:'sendrecv'});
+    if(voice.mic) v.tr.sender.replaceTrack(voice.mic);
+    pc.createOffer().then(o=>pc.setLocalDescription(o)).then(()=>sendSig(p,{type:'offer',sdp:pc.localDescription.sdp})).catch(()=>{});
+  }
+  return v;
+}
+function closePc(p){ const v=voice.pcs[p]; if(!v) return; try{ v.pc.close(); }catch(e){} v.audio.srcObject=null; delete voice.pcs[p]; }
+async function handleSig(m){
+  if(!m||!m.from) return;
+  const p=m.from;
+  if(m.type==='offer'){
+    closePc(p);
+    const v=makePc(p,false), pc=v.pc;
+    await pc.setRemoteDescription({type:'offer',sdp:m.sdp});
+    v.tr=pc.getTransceivers()[0];
+    if(v.tr){ v.tr.direction='sendrecv'; if(voice.mic) await v.tr.sender.replaceTrack(voice.mic); }
+    const ans=await pc.createAnswer(); await pc.setLocalDescription(ans);
+    sendSig(p,{type:'answer',sdp:pc.localDescription.sdp});
+    for(const c of v.pending.splice(0)) await pc.addIceCandidate(c).catch(()=>{});
+  } else if(m.type==='answer'){
+    const v=voice.pcs[p]; if(!v) return;
+    await v.pc.setRemoteDescription({type:'answer',sdp:m.sdp});
+    for(const c of v.pending.splice(0)) await v.pc.addIceCandidate(c).catch(()=>{});
+  } else if(m.type==='ice'){
+    const v=voice.pcs[p]; if(!v) return;
+    const c=JSON.parse(m.c);
+    if(v.pc.remoteDescription) await v.pc.addIceCandidate(c).catch(()=>{}); else v.pending.push(c);
+  }
+}
+async function ensureMic(){
+  if(voice.mic) return true;
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    voice.mic=st.getAudioTracks()[0]; voice.mic.enabled=false;
+    for(const v of Object.values(voice.pcs)) if(v.tr) await v.tr.sender.replaceTrack(voice.mic).catch(()=>{});
+    return true;
+  }catch(e){ toast('Microphone is blocked. Allow it for this site in Chrome’s settings, then try again.'); return false; }
+}
+function setMicUi(on){ $('#micBtn').classList.toggle('on',on); $('#micLabel').textContent=on?'Talking…':'Hold to talk'; }
+let micDown=false;
+$('#micBtn').addEventListener('pointerdown',async e=>{
+  e.preventDefault(); micDown=true;
+  try{ $('#micBtn').setPointerCapture(e.pointerId); }catch(_){}
+  for(const v of Object.values(voice.pcs)) v.audio.play().catch(()=>{});
+  const ok=await ensureMic(); if(!ok||!micDown) return;
+  voice.mic.enabled=true; voice.talking=true; setMicUi(true);
+  voice.base&&voice.base.child('talk/'+token).set(true);
+});
+function micUp(){ micDown=false; if(voice.mic) voice.mic.enabled=false; if(voice.talking){ voice.talking=false; voice.base&&voice.base.child('talk/'+token).remove(); } setMicUi(false); }
+['pointerup','pointercancel','pointerleave'].forEach(ev=>$('#micBtn').addEventListener(ev,micUp));
+$('#micBtn').addEventListener('contextmenu',e=>e.preventDefault());
+document.addEventListener('pointerdown',()=>{ for(const v of Object.values(voice.pcs)) if(v.audio.paused&&v.audio.srcObject) v.audio.play().catch(()=>{}); });
 
 /* ---------- checkmate celebration ---------- */
 function playMate(){
