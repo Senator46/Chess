@@ -134,7 +134,7 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
     <button class="primary" id="startBtn">Start game</button>
   </div>
   <div class="actions"><button class="btn" id="undoPreBtn" hidden>Undo premove</button><button class="btn" id="resignBtn" hidden>Resign</button></div>
-  <div class="coach-row" id="coachRow" hidden><span>Tap a square to highlight it green, or slide to draw an arrow. Everyone with the link sees these, except the game’s creator.</span></div>
+  <div class="coach-row" id="coachRow" hidden><span>Tap a square to highlight it green, or slide to draw an arrow. Everyone with the link sees these, except your opponent.</span></div>
   <p class="credit">Pieces: cburnett by Colin M.L. Burnett, licensed <a href="https://www.gnu.org/licenses/gpl-2.0.txt">GPLv2+</a>.</p>
 </div>
 <div class="toast" id="toast" hidden></div>
@@ -447,7 +447,7 @@ function onRoom(r){
 }
 function claimSeat(){
   ref.transaction(r=>{
-    if(!r) return;
+    if(!r) return r;
     r.seats=r.seats||{};
     if(r.seats.w===token||r.seats.b===token) return;
     const free=!r.seats.w?'w':!r.seats.b?'b':null;
@@ -455,7 +455,9 @@ function claimSeat(){
     r.seats[free]=token;
     if(r.game.status==='waiting') r.game.status='playing';
     return r;
-  });
+  }).then(res=>{
+    if(!res.committed&&room&&!myColor()&&room.seats&&(!room.seats.w||!room.seats.b)) setTimeout(()=>{ if(room&&!myColor()) claimSeat(); },1500);
+  }).catch(e=>{ toast('Couldn’t join yet ('+((e&&e.code)||'error')+'). Retrying…'); setTimeout(()=>{ if(room&&!myColor()) claimSeat(); },2500); });
 }
 function replay(){
   const n=room.game.n, moves=movesList();
@@ -509,7 +511,7 @@ function resultText(g){
 function render(){
   if(!room) return;
   replay();
-  const g=room.game, me=myColor(), bottom=me||'w', top=other(bottom);
+  const g=room.game, me=myColor(), bottom=bottomColor(), top=other(bottom);
   const label=col=>{ const n=col==='w'?'White':'Black'; if(col===me) return n+' (you)'; if(!room.seats||!room.seats[col]) return n+' (waiting)'; return n; };
   $('#topLabel').textContent=label(top); $('#botLabel').textContent=label(bottom);
   $('#topClock').dataset.c=top; $('#botClock').dataset.c=bottom;
@@ -557,14 +559,14 @@ $('#resignBtn').onclick=()=>{
   resignArm=false;
   const n=room.game.n;
   fdb.ref('rooms/'+roomId+'/game').transaction(g=>{
-    if(!g) return; if(g.status!=='playing'||g.n!==n) return;
+    if(!g) return g; if(g.status!=='playing'||g.n!==n) return;
     g.status='over'; g.result=me==='w'?'0-1':'1-0'; g.reason='resignation'; return g;
   }).catch(()=>toast('Couldn’t resign. Check your connection.'));
 };
 function askRematch(){ const me=myColor(); if(!me) return; fdb.ref('rooms/'+roomId+'/rematch/'+me).set(true).catch(()=>toast('Couldn’t send. Check your connection.')); }
 function startRematch(){
   ref.transaction(r=>{
-    if(!r||!r.rematch||!r.rematch.w||!r.rematch.b) return;
+    if(!r) return r; if(!r.rematch||!r.rematch.w||!r.rematch.b) return;
     if(Math.random()<.5){ const t=r.seats.w; r.seats.w=r.seats.b; r.seats.b=t; }
     r.game={n:(r.game.n||1)+1,moves:'',clocks:{w:r.tc,b:r.tc},lastMoveAt:0,status:'playing',start:r.game.start||STD};
     r.rematch=null;
@@ -714,7 +716,7 @@ function playMove(m){
   if(!end){ const k=posKey(ns); if(cache.keys.filter(x=>x===k).length>=2) end={result:'1/2-1/2',reason:'threefold repetition'}; }
   sel=null;
   fdb.ref('rooms/'+roomId+'/game').transaction(cg=>{
-    if(!cg) return;
+    if(!cg) return cg;
     if(cg.status!=='playing'||cg.n!==n||(cg.moves||'')!==exp) return;
     cg.moves=exp?exp+' '+u:u;
     cg.clocks=cg.clocks||{}; cg.clocks[me]=Math.max(0,Math.round(rem));
@@ -760,7 +762,7 @@ $('#startBtn').onclick=()=>{
   const err=setupError(room.setup||STD);
   if(err){ $('#setupMsg').textContent=err; return; }
   ref.transaction(r=>{
-    if(!r||r.game.status!=='setup') return;
+    if(!r) return r; if(r.game.status!=='setup') return;
     r.game.start=r.setup||STD; r.game.moves=''; r.game.clocks={w:r.tc,b:r.tc}; r.game.lastMoveAt=0;
     r.game.status=(r.seats&&r.seats.w&&r.seats.b)?'playing':'waiting';
     return r;
@@ -768,7 +770,7 @@ $('#startBtn').onclick=()=>{
 };
 function newSetup(){
   ref.transaction(r=>{
-    if(!r||r.game.status!=='over') return;
+    if(!r) return r; if(r.game.status!=='over') return;
     if(r.seats&&r.seats.w&&r.seats.b&&Math.random()<.5){ const t=r.seats.w; r.seats.w=r.seats.b; r.seats.b=t; }
     r.setup=r.game.start||STD;
     r.game={n:(r.game.n||1)+1,moves:'',clocks:{w:r.tc,b:r.tc},lastMoveAt:0,status:'setup',start:r.setup};
@@ -898,7 +900,7 @@ function updateClocks(){
 function claimFlag(col){
   const s=cur(), winner=other(col), draw=!canMate(s.b,winner), exp=room.game.moves||'', n=room.game.n;
   fdb.ref('rooms/'+roomId+'/game').transaction(g=>{
-    if(!g) return;
+    if(!g) return g;
     if(g.status!=='playing'||g.n!==n||(g.moves||'')!==exp) return;
     g.status='over'; g.result=draw?'1/2-1/2':(winner==='w'?'1-0':'0-1');
     g.reason=draw?'timeout vs insufficient material':'time';
