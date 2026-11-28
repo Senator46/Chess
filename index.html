@@ -88,6 +88,10 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .setup-btns{display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap}
 .setup-msg{color:#F08A80;text-align:center;min-height:20px;margin:8px 0 0;font-size:14px}
 .actions{gap:8px}
+.mate-layer{position:absolute;inset:0;z-index:8;pointer-events:none;overflow:hidden}
+.mate-text{position:absolute;left:50%;top:50%;font-weight:700;font-size:calc(var(--bw)/7.2);color:#fff;letter-spacing:.04em;white-space:nowrap;text-shadow:0 3px 0 #8A4A1E,0 6px 0 #5A2E10,0 10px 28px rgba(0,0,0,.65);animation:matePop 2.7s ease forwards}
+@keyframes matePop{0%{transform:translate(-50%,-50%) scale(.3);opacity:0}14%{transform:translate(-50%,-50%) scale(1.15);opacity:1}24%{transform:translate(-50%,-50%) scale(1)}82%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-50%,-50%) scale(1.06)}}
+.star{position:absolute;left:50%;top:50%;line-height:1;will-change:transform,opacity}
 .credit{color:#6F6C68;font-size:12px;text-align:center;margin:18px 10px}
 .credit a{color:inherit}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#fff;color:#262421;padding:10px 16px;border-radius:10px;font-size:15px;max-width:92vw;z-index:20;text-align:center}
@@ -387,7 +391,7 @@ $('#hClear').onclick=()=>{ hSetup='....k'+'.'.repeat(55)+'K...'; hSel=null; $('#
 hPalette(); hRender();
 
 /* ---------- room ---------- */
-let tool='move', setupSel=null;
+let tool='move', setupSel=null, mateUntil=0;
 let roomId=null, room=null, ref=null, claimTried=false, cache=null, sel=null, preQ=[], promo=null, resignArm=false, flagSent='', rematchBusy=0, drag=null;
 const squares=[];
 (function buildBoard(){
@@ -420,7 +424,9 @@ function myColor(r){ r=r||room; if(!r||!r.seats) return null; return r.seats.w==
 function movesList(){ const m=(room&&room.game.moves)||''; return m?m.split(' '):[]; }
 
 function onRoom(r){
+  const prev=room;
   room=r;
+  if(prev&&prev.game.status==='playing'&&prev.game.n===r.game.n&&r.game.status==='over'&&r.game.reason==='checkmate') playMate();
   if(!myColor(r)&&!claimTried&&(!r.seats||!r.seats.w||!r.seats.b)){ claimTried=true; claimSeat(); }
   if(r.game.status!=='playing'){ preQ=[]; promo=null; sel=null; }
   if(r.rematch&&r.rematch.w&&r.rematch.b&&myColor(r)&&rematchBusy!==r.game.n){ rematchBusy=r.game.n; startRematch(); }
@@ -513,6 +519,8 @@ function render(){
   } else if(g.status==='waiting'){
     if(me) card('Waiting for your friend','Send them the link. The game starts as soon as they open it. '+(room.tc/60000)+' min, colors are random.',[['Share link',shareLink]]);
     else card('Joining…');
+  } else if(g.status==='over'&&Date.now()<mateUntil){
+    hideCard();
   } else if(g.status==='over'){
     const [h,t]=resultText(g);
     const rm=room.rematch||{};
@@ -747,6 +755,38 @@ function newSetup(){
   });
 }
 $('#undoPreBtn').onclick=()=>{ preQ.pop(); sel=null; renderBoard(); };
+
+/* ---------- checkmate celebration ---------- */
+function playMate(){
+  const reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const dur=reduce?1600:2800;
+  mateUntil=Date.now()+dur;
+  const wrap=document.querySelector('.room .board-wrap');
+  const old=wrap.querySelector('.mate-layer'); if(old) old.remove();
+  const layer=document.createElement('div'); layer.className='mate-layer';
+  const t=document.createElement('div'); t.className='mate-text'; t.textContent='CHECKMATE';
+  layer.append(t); wrap.append(layer);
+  if(!reduce&&layer.animate){
+    const size=wrap.getBoundingClientRect().width;
+    const colors=['#FFD25A','#FFFFFF','#F2A93B','#FFE9A8'];
+    for(let i=0;i<46;i++){
+      const st=document.createElement('span'); st.className='star'; st.textContent='\u2605';
+      const fs=Math.round(size*(0.03+Math.random()*0.05));
+      st.style.fontSize=fs+'px'; st.style.color=colors[i%colors.length];
+      st.style.marginLeft=(-fs/2)+'px'; st.style.marginTop=(-fs/2)+'px';
+      layer.append(st);
+      const ang=Math.random()*Math.PI*2, dist=size*(0.25+Math.random()*0.4);
+      const dx=Math.cos(ang)*dist, dy=Math.sin(ang)*dist*0.8-size*0.08;
+      const rot=(Math.random()*2-1)*540, fall=size*(0.55+Math.random()*0.4);
+      st.animate([
+        {transform:'translate(0,0) scale(.2) rotate(0deg)',opacity:0},
+        {transform:`translate(${dx}px,${dy}px) scale(1) rotate(${rot*0.4}deg)`,opacity:1,offset:.3},
+        {transform:`translate(${dx*1.15}px,${dy+fall}px) scale(.8) rotate(${rot}deg)`,opacity:0}
+      ],{duration:2200+Math.random()*500,delay:150+Math.random()*250,easing:'cubic-bezier(.2,.7,.35,1)',fill:'forwards'});
+    }
+  }
+  setTimeout(()=>{ layer.remove(); render(); },dur);
+}
 
 /* ---------- clocks ---------- */
 function updateClocks(){
