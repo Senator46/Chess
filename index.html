@@ -134,7 +134,7 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
     <button class="primary" id="startBtn">Start game</button>
   </div>
   <div class="actions"><button class="btn" id="undoPreBtn" hidden>Undo premove</button><button class="btn" id="resignBtn" hidden>Resign</button></div>
-  <div class="coach-row" id="coachRow" hidden><span>Tap a square to highlight it, or drag to draw a line. Your player sees these; the game’s creator doesn’t.</span></div>
+  <div class="coach-row" id="coachRow" hidden><span>Tap a square to highlight it green, or slide to draw an arrow. Everyone with the link sees these, except the game’s creator.</span></div>
   <p class="credit">Pieces: cburnett by Colin M.L. Burnett, licensed <a href="https://www.gnu.org/licenses/gpl-2.0.txt">GPLv2+</a>.</p>
 </div>
 <div class="toast" id="toast" hidden></div>
@@ -412,7 +412,7 @@ const squares=[];
 })();
 
 function openRoom(id){
-  marks.clear(); coachDrag=null; drawArrows();
+  marks.clear(); coachDrag=null; sent={pre:null,sel:null}; drawArrows();
   if(ref) ref.off();
   roomId=id; room=null; claimTried=false; cache=null; sel=null; preQ=[]; promo=null; flagSent=''; tool='move'; setupSel=null; paintPalette();
   $('#home').hidden=true; $('#room').hidden=false;
@@ -626,7 +626,7 @@ function renderBoard(){
     if(dr===7){ const k=document.createElement('span'); k.className='coord f'; k.textContent=FILES[F(idx)]; el.append(k); }
     if(df===0){ const k=document.createElement('span'); k.className='coord r'; k.textContent=String(8-R(idx)); el.append(k); }
   }
-  drawArrows();
+  drawArrows(); syncOpp();
   const ub=$('#undoPreBtn'); ub.hidden=!preQ.length||!x; ub.textContent=preQ.length>1?'Undo premove ('+preQ.length+')':'Undo premove';
 }
 function idxFromPoint(e){
@@ -780,7 +780,24 @@ $('#undoPreBtn').onclick=()=>{ preQ.pop(); sel=null; renderBoard(); };
 
 /* ---------- arrows (right-click drag) ---------- */
 let arrowFrom=null; const marks=new Set();
-function toggleMark(a,b){ const k=a+'-'+b; if(marks.has(k)) marks.delete(k); else marks.add(k); drawArrows(); }
+function isOpp(){ return !!(room&&room.owner&&room.owner!==token&&myColor()); }
+function toggleMark(a,b){
+  const k=a+'-'+b;
+  if(isOpp()){
+    const on=room.coach&&room.coach[k], r=fdb.ref('rooms/'+roomId+'/coach/'+k);
+    (on?r.remove():r.set(true)).catch(()=>{});
+    room.coach=Object.assign({},room.coach); if(on) delete room.coach[k]; else room.coach[k]=true;
+  } else { if(marks.has(k)) marks.delete(k); else marks.add(k); }
+  drawArrows();
+}
+let sent={pre:null,sel:null};
+function syncOpp(){
+  if(!isOpp()||room.game.status!=='playing') return;
+  const ps=preQ.map(p=>p.from+'-'+p.to).join(',');
+  if(ps!==sent.pre){ sent.pre=ps; fdb.ref('rooms/'+roomId+'/pre').set(ps||null).catch(()=>{}); }
+  const so=sel===null?-1:sel;
+  if(so!==sent.sel){ sent.sel=so; fdb.ref('rooms/'+roomId+'/osel').set(so<0?null:so).catch(()=>{}); }
+}
 function dispXY(i){ const w=bottomColor()==='w'; return [(w?F(i):7-F(i))+.5,(w?R(i):7-R(i))+.5]; }
 let coachDrag=null;
 function coachDown(e){
@@ -817,8 +834,13 @@ function drawArrows(){
   const showCoach=room&&room.owner&&room.owner!==token;
   $('#coachRow').hidden=!isCoach();
   $('#clearMarks').hidden=!(marks.size||(showCoach&&room.coach&&Object.keys(room.coach).length));
-  if(showCoach&&room.coach) for(const k of Object.keys(room.coach)){ const [a,b]=k.split('-').map(Number); if(a>=0&&a<64&&b>=0&&b<64) out+=markSvg(a,b,'#F28C28',true); }
-  if(coachDrag&&coachDrag.from!==coachDrag.to) out+=markSvg(coachDrag.from,coachDrag.to,'#F28C28',true);
+  const ok=n=>Number.isInteger(n)&&n>=0&&n<64;
+  if(showCoach&&room.coach) for(const k of Object.keys(room.coach)){ const [a,b]=k.split('-').map(Number); if(ok(a)&&ok(b)) out+=markSvg(a,b,'#1F8A2E',true); }
+  if(coachDrag&&coachDrag.from!==coachDrag.to) out+=markSvg(coachDrag.from,coachDrag.to,'#1F8A2E',true);
+  if(isCoach()&&room.game.status==='playing'){
+    if(typeof room.pre==='string') room.pre.split(',').forEach(x=>{ const [a,b]=x.split('-').map(Number); if(ok(a)&&ok(b)&&a!==b) out+=markSvg(a,b,'#8A63D2',false); });
+    if(ok(room.osel)) out+=markSvg(room.osel,room.osel,'#1F8A2E',true);
+  }
   for(const k of marks){
     const [a,b]=k.split('-').map(Number), [x1,y1]=dispXY(a);
     if(a===b){ out+=`<circle cx="${x1}" cy="${y1}" r=".44" fill="none" stroke="rgba(21,120,27,.85)" stroke-width=".08"/>`; continue; }
